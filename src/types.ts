@@ -74,3 +74,14 @@ export interface MunicipalStats {
   citizenSatisfactionScore: number;
   departmentAverages: Array<{ name: string; resolved: number; pending: number; speed: string }>;
 }
+
+export interface UserSession {
+  id: string;
+  name: string;
+  email: string;
+  role: "citizen" | "official";
+  badge: string;
+  xp: number;
+  department?: string;
+  avatarUrl?: string;
+}
