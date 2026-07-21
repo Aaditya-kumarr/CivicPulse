@@ -307,19 +307,30 @@ export default function App() {
     }
   };
 
-  const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const calculatedLng = -122.5100 + (x / rect.width) * 0.1300;
-    const calculatedLat = 37.8100 - (y / rect.height) * 0.0800;
+  const handleSetLocation = async (lat: number, lng: number, address?: string) => {
+    const fixedLat = parseFloat(lat.toFixed(6));
+    const fixedLng = parseFloat(lng.toFixed(6));
+    setNewLat(fixedLat);
+    setNewLng(fixedLng);
 
-    setNewLat(parseFloat(calculatedLat.toFixed(6)));
-    setNewLng(parseFloat(calculatedLng.toFixed(6)));
-    setNewAddress(`District Pin Point (${calculatedLat.toFixed(4)}, ${calculatedLng.toFixed(4)})`);
+    if (address) {
+      setNewAddress(address);
+    } else {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${fixedLat}&lon=${fixedLng}`);
+        const data = await res.json();
+        if (data && data.display_name) {
+          const shortAddress = data.display_name.split(",").slice(0, 3).join(",");
+          setNewAddress(shortAddress);
+        } else {
+          setNewAddress(`Coordinates (${fixedLat}, ${fixedLng})`);
+        }
+      } catch {
+        setNewAddress(`Coordinates (${fixedLat}, ${fixedLng})`);
+      }
+    }
     setIsPinningOnMap(false);
-    triggerNotification("Map coordinate pin secured!", "info");
+    triggerNotification("Location coordinates locked!", "success");
   };
 
   const getMapCoordinates = (lat: number, lng: number) => {
@@ -395,7 +406,7 @@ export default function App() {
             setCommentText={setCommentText}
             handleSubmitReport={handleSubmitReport}
             handleImageUpload={handleImageUpload}
-            handleMapClick={handleMapClick}
+            handleSetLocation={handleSetLocation}
             getMapCoordinates={getMapCoordinates}
             handleVote={handleVote}
             handleComment={handleComment}

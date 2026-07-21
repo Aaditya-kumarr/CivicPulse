@@ -8,7 +8,6 @@ import {
   Search,
   ThumbsUp,
   ThumbsDown,
-  Activity,
   CheckCircle,
   MessageSquare,
   Compass,
@@ -17,7 +16,7 @@ import {
   Lock,
   User,
   LogIn,
-  AlertCircle
+  Navigation
 } from "lucide-react";
 import { Report, UserSession } from "../types";
 import { InteractiveMap } from "./InteractiveMap";
@@ -55,7 +54,7 @@ interface CitizenPortalProps {
   setCommentText: (text: string) => void;
   handleSubmitReport: (e: React.FormEvent) => void;
   handleImageUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  handleMapClick: (e: React.MouseEvent<SVGSVGElement>) => void;
+  handleSetLocation: (lat: number, lng: number, address?: string) => void;
   getMapCoordinates: (lat: number, lng: number) => { x: number; y: number };
   handleVote: (reportId: string, direction: "up" | "down") => void;
   handleComment: (e: React.FormEvent, reportId: string, author: string, role: "citizen" | "official") => void;
@@ -94,7 +93,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
   setCommentText,
   handleSubmitReport,
   handleImageUpload,
-  handleMapClick,
+  handleSetLocation,
   getMapCoordinates,
   handleVote,
   handleComment,
@@ -111,6 +110,34 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
     handleSubmitReport(e);
   };
 
+  const handleUseGPSLocation = () => {
+    if (!userSession) {
+      triggerNotification("Please sign in to use GPS location.", "info");
+      onOpenAuthModal();
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      alert("Geolocation is not supported by your browser.");
+      return;
+    }
+
+    triggerNotification("Acquiring GPS location...", "info");
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        handleSetLocation(lat, lng);
+      },
+      (err) => {
+        console.error("GPS Error:", err);
+        triggerNotification("GPS location unavailable. Please pick a location on the map.", "info");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const categoryChips = [
     { label: "All", value: "all" },
     { label: "🛣️ Roads", value: "Roads & Sidewalks" },
@@ -123,7 +150,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
   return (
     <div className="space-y-6">
       {/* Mobile sub-navigation toggle */}
-      <div className="flex lg:hidden bg-slate-950 border border-slate-850 p-1 rounded-xl w-full">
+      <div className="flex lg:hidden bg-slate-955 border border-slate-850 p-1 rounded-xl w-full">
         <button
           type="button"
           onClick={() => setCitizenMobileView("feed")}
@@ -157,7 +184,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                 <h2 className="text-base font-bold font-display text-white tracking-tight">Report a Local Problem</h2>
                 <p className="text-[11px] text-slate-400">Instantly routed to city maintenance crews</p>
               </div>
-              <span className="px-2.5 py-1 bg-indigo-950/60 text-indigo-300 border border-indigo-800/40 font-mono text-[10px] font-bold rounded-full flex items-center space-x-1">
+              <span className="px-2.5 py-1 bg-indigo-955/60 text-indigo-300 border border-indigo-800/40 font-mono text-[10px] font-bold rounded-full flex items-center space-x-1">
                 <Sparkles className="w-3 h-3 text-indigo-400 animate-spin" />
                 <span>AI Verified</span>
               </span>
@@ -223,54 +250,70 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                 ></textarea>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Category</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-950/70 border border-slate-800 rounded-xl focus:outline-none text-slate-200 transition"
-                    disabled={!userSession}
-                  >
-                    <option value="Roads & Sidewalks">🛣️ Roads & Sidewalks</option>
-                    <option value="Water & Sanitation">💧 Water & Sanitation</option>
-                    <option value="Power & Lighting">⚡ Power & Lighting</option>
-                    <option value="Sanitation & Waste">🧹 Sanitation & Waste</option>
-                    <option value="Vandalism & Safety">🛡️ Vandalism & Safety</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1">3. Issue Category</label>
+                <select
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs bg-slate-950/70 border border-slate-800 rounded-xl focus:outline-none text-slate-200 transition"
+                  disabled={!userSession}
+                >
+                  <option value="Roads & Sidewalks">🛣️ Roads & Sidewalks</option>
+                  <option value="Water & Sanitation">💧 Water & Sanitation</option>
+                  <option value="Power & Lighting">⚡ Power & Lighting</option>
+                  <option value="Sanitation & Waste">🧹 Sanitation & Waste</option>
+                  <option value="Vandalism & Safety">🛡️ Vandalism & Safety</option>
+                </select>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Location Pin</label>
+              {/* GPS Location Buttons */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5">4. Issue Location</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleUseGPSLocation}
+                    disabled={!userSession}
+                    className={`flex items-center justify-center space-x-1.5 px-3 py-2 text-xs font-bold border rounded-xl transition cursor-pointer ${
+                      !userSession
+                        ? "bg-slate-955/20 border-slate-850 text-slate-600 cursor-not-allowed"
+                        : "bg-indigo-955/80 hover:bg-indigo-900 border-indigo-700/60 text-indigo-300"
+                    }`}
+                  >
+                    <Navigation className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Use GPS Location</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
                       if (!userSession) {
-                        triggerNotification("Please sign in to drop map pins.", "info");
+                        triggerNotification("Please sign in to pick map location.", "info");
                         onOpenAuthModal();
                         return;
                       }
                       setIsPinningOnMap(true);
+                      setCitizenMobileView("map");
                       triggerNotification("Click anywhere on the map grid to set location!", "info");
                     }}
                     disabled={!userSession}
-                    className={`w-full flex items-center justify-center space-x-1.5 px-3 py-2 text-xs font-bold border rounded-xl transition ${
+                    className={`flex items-center justify-center space-x-1.5 px-3 py-2 text-xs font-bold border rounded-xl transition cursor-pointer ${
                       !userSession
-                        ? "bg-slate-950/20 border-slate-850 text-slate-600 cursor-not-allowed"
+                        ? "bg-slate-955/20 border-slate-850 text-slate-600 cursor-not-allowed"
                         : isPinningOnMap 
                           ? "bg-amber-955/40 border-amber-800 text-amber-400 animate-pulse" 
                           : "bg-slate-950/40 hover:bg-slate-900 border-slate-800 text-slate-300"
                     }`}
                   >
-                    <MapPin className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>{isPinningOnMap ? "Pinning..." : "Locate on Map"}</span>
+                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{isPinningOnMap ? "Click Map..." : "Pick on Map"}</span>
                   </button>
                 </div>
               </div>
 
               {newAddress && (
-                <div className="px-3 py-1.5 bg-slate-950/50 border border-slate-800 rounded-lg text-[11px] text-slate-300 font-mono flex items-center space-x-1.5">
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <div className="px-3.5 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-[11px] text-slate-300 font-mono flex items-center space-x-2">
+                  <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                   <span className="truncate">{newAddress}</span>
                 </div>
               )}
@@ -289,9 +332,9 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                       fileInputRef.current?.click();
                     }}
                     disabled={!userSession}
-                    className={`flex items-center space-x-1.5 px-3 py-2 border border-dashed text-xs font-bold rounded-xl transition ${
+                    className={`flex items-center space-x-1.5 px-3.5 py-2 border border-dashed text-xs font-bold rounded-xl transition cursor-pointer ${
                       !userSession
-                        ? "border-slate-850 text-slate-600 cursor-not-allowed bg-slate-950/20"
+                        ? "border-slate-850 text-slate-600 cursor-not-allowed bg-slate-955/20"
                         : "border-slate-800 hover:border-slate-700 bg-slate-950/40 text-slate-300"
                     }`}
                   >
@@ -317,14 +360,14 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-500">Optional photo (AI generates thumbnail if omitted)</span>
+                    <span className="text-xs text-slate-500">Optional photo</span>
                   )}
                 </div>
               </div>
 
               <button
                 type="submit"
-                className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 transition shadow-lg ${
+                className={`w-full py-3 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 transition shadow-lg ${
                   !userSession
                     ? "bg-slate-800 text-slate-400 cursor-pointer"
                     : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/20 cursor-pointer"
@@ -352,13 +395,13 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
             </div>
 
             {/* Quick Category Filter Chips */}
-            <div className="flex bg-slate-950 border border-slate-850 p-1 rounded-xl overflow-x-auto whitespace-nowrap scrollbar-none gap-1">
+            <div className="flex bg-slate-955 border border-slate-850 p-1 rounded-xl overflow-x-auto whitespace-nowrap scrollbar-none gap-1">
               {categoryChips.map((chip) => (
                 <button
                   key={chip.value}
                   type="button"
                   onClick={() => setCategoryFilter(chip.value)}
-                  className={`px-3 py-1 text-xs rounded-lg font-bold transition flex-shrink-0 ${
+                  className={`px-3 py-1 text-xs rounded-lg font-bold transition flex-shrink-0 cursor-pointer ${
                     categoryFilter === chip.value
                       ? "bg-indigo-600 text-white shadow"
                       : "text-slate-400 hover:text-slate-200"
@@ -377,7 +420,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                 placeholder="Search issues or street name..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 text-xs bg-slate-900/60 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-500 transition"
+                className="w-full pl-8 pr-3 py-2 text-xs bg-slate-900/60 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-550 transition"
               />
             </div>
 
@@ -443,14 +486,14 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Interactive Map & Detailed Card Inspector */}
+        {/* Right Column: Real Leaflet Map & Card Inspector */}
         <div className={`lg:col-span-7 space-y-6 ${citizenMobileView === "map" ? "block" : "hidden lg:block"}`}>
           <InteractiveMap
             filteredReports={filteredReports}
             selectedReport={selectedReport}
             setSelectedReport={setSelectedReport}
             isPinningOnMap={isPinningOnMap}
-            handleMapClick={handleMapClick}
+            handleSetLocation={handleSetLocation}
             getMapCoordinates={getMapCoordinates}
             newLat={newLat}
             newLng={newLng}
@@ -458,7 +501,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
 
           {selectedReport ? (
             <div className="bg-slate-900/60 rounded-3xl border border-slate-800 shadow-xl overflow-hidden text-left animate-fade-in-up">
-              <div className="relative h-44 bg-slate-950 overflow-hidden">
+              <div className="relative h-44 bg-slate-955 overflow-hidden">
                 <img
                   src={selectedReport.imageUrl}
                   alt={selectedReport.title}
@@ -466,7 +509,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-5 text-white">
                   <div className="flex items-center space-x-2 text-[10px] font-mono text-slate-300 mb-1">
-                    <span className="px-2 py-0.5 bg-indigo-950/60 text-indigo-300 border border-indigo-800/40 rounded">
+                    <span className="px-2 py-0.5 bg-indigo-955/60 text-indigo-300 border border-indigo-800/40 rounded">
                       {selectedReport.category}
                     </span>
                     <span>•</span>
@@ -478,28 +521,28 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
 
               <div className="p-5 space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                  <div className="bg-slate-950/40 p-2.5 rounded-xl border border-slate-800">
+                  <div className="bg-slate-955/40 p-2.5 rounded-xl border border-slate-800">
                     <p className="text-[10px] font-mono text-slate-400">STATUS</p>
                     <p className="text-xs font-bold text-slate-200 font-display uppercase tracking-wider">
                       {selectedReport.status.replace("_", " ")}
                     </p>
                   </div>
 
-                  <div className="bg-slate-950/40 p-2.5 rounded-xl border border-slate-800">
+                  <div className="bg-slate-955/40 p-2.5 rounded-xl border border-slate-800">
                     <p className="text-[10px] font-mono text-slate-400">SEVERITY LEVEL</p>
                     <p className={`text-xs font-extrabold font-display ${selectedReport.severity >= 8 ? "text-red-400" : "text-amber-400"}`}>
                       {selectedReport.severity} / 10
                     </p>
                   </div>
 
-                  <div className="bg-slate-950/40 p-2.5 rounded-xl border border-slate-800">
+                  <div className="bg-slate-955/40 p-2.5 rounded-xl border border-slate-800">
                     <p className="text-[10px] font-mono text-slate-400">AI CONFIDENCE</p>
                     <p className="text-xs font-bold text-slate-200 font-mono">
                       {selectedReport.confidence}%
                     </p>
                   </div>
 
-                  <div className="bg-slate-950/40 p-2.5 rounded-xl border border-slate-800">
+                  <div className="bg-slate-955/40 p-2.5 rounded-xl border border-slate-800">
                     <p className="text-[10px] font-mono text-slate-400">DISPATCHED TO</p>
                     <p className="text-[10px] font-semibold text-slate-200 truncate" title={selectedReport.department}>
                       {selectedReport.department}
@@ -512,7 +555,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                   <p className="text-slate-300 leading-relaxed">{selectedReport.description}</p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-slate-950/40 rounded-xl border border-slate-800 gap-3">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-slate-955/40 rounded-xl border border-slate-800 gap-3">
                   <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
                     <MapPin className="w-4 h-4 text-red-400 flex-shrink-0" />
                     <span className="truncate">{selectedReport.address}</span>
@@ -585,7 +628,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                       <p className="text-xs text-slate-500 italic">No comments posted yet. Be the first to share an update!</p>
                     ) : (
                       selectedReport.comments.map((comm) => (
-                        <div key={comm.id} className="p-2.5 bg-slate-950/40 border border-slate-800 rounded-lg text-xs space-y-1">
+                        <div key={comm.id} className="p-2.5 bg-slate-955/40 border border-slate-800 rounded-lg text-xs space-y-1">
                           <div className="flex items-center justify-between text-[10px]">
                             <span className="font-bold text-slate-300 flex items-center space-x-1">
                               <span>{comm.author}</span>
@@ -618,7 +661,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
                       disabled={!userSession}
-                      className="flex-1 px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-550 disabled:opacity-50"
+                      className="flex-1 px-3 py-2 text-xs bg-slate-955 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-550 disabled:opacity-50"
                     />
                     <button
                       type="submit"
