@@ -31,7 +31,7 @@ export default function App() {
   // Reporting Form State
   const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
-  const [newCategory, setNewCategory] = useState("Roads & Sidewalks");
+  const [newCategory, setNewCategory] = useState("Other");
   const [newAddress, setNewAddress] = useState("");
   const [newLat, setNewLat] = useState(37.7749);
   const [newLng, setNewLng] = useState(-122.4194);
@@ -276,7 +276,7 @@ export default function App() {
         body: JSON.stringify({
           title: newTitle,
           description: newDesc,
-          category: newCategory,
+          category: newCategory || "Other",
           latitude: newLat,
           longitude: newLng,
           address: newAddress || `${newLat.toFixed(4)}, ${newLng.toFixed(4)} (Custom Coordinate Pin)`,
@@ -293,6 +293,7 @@ export default function App() {
         setIsAnalyzing(false);
         setNewTitle("");
         setNewDesc("");
+        setNewCategory("Other");
         setNewAddress("");
         setImageFile(null);
         triggerNotification("Issue registered & AI analyzed! +150 Civic XP credited.", "success");

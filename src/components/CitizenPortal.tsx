@@ -140,6 +140,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
 
   const categoryChips = [
     { label: "All", value: "all" },
+    { label: "❓ Other", value: "Other" },
     { label: "🛣️ Roads", value: "Roads & Sidewalks" },
     { label: "💧 Water", value: "Water & Sanitation" },
     { label: "⚡ Power", value: "Power & Lighting" },
@@ -258,6 +259,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                   className="w-full px-3.5 py-2.5 text-xs bg-slate-950/70 border border-slate-800 rounded-xl focus:outline-none text-slate-200 transition"
                   disabled={!userSession}
                 >
+                  <option value="Other">❓ Other / General Issue</option>
                   <option value="Roads & Sidewalks">🛣️ Roads & Sidewalks</option>
                   <option value="Water & Sanitation">💧 Water & Sanitation</option>
                   <option value="Power & Lighting">⚡ Power & Lighting</option>
