@@ -149,9 +149,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (reports.length > 0 && !selectedReport) {
-      setSelectedReport(reports[0]);
-    } else if (selectedReport) {
+    if (selectedReport) {
       const updated = reports.find(r => r.id === selectedReport.id);
       if (updated) setSelectedReport(updated);
     }
