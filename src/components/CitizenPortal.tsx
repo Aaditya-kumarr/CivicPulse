@@ -13,9 +13,12 @@ import {
   MessageSquare,
   Compass,
   Map,
-  Check
+  Check,
+  Lock,
+  User,
+  LogIn
 } from "lucide-react";
-import { Report } from "../types";
+import { Report, UserSession } from "../types";
 import { InteractiveMap } from "./InteractiveMap";
 
 interface CitizenPortalProps {
@@ -23,6 +26,8 @@ interface CitizenPortalProps {
   filteredReports: Report[];
   selectedReport: Report | null;
   setSelectedReport: (report: Report | null) => void;
+  userSession: UserSession | null;
+  onOpenAuthModal: () => void;
   newTitle: string;
   setNewTitle: (val: string) => void;
   newDesc: string;
@@ -60,6 +65,8 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
   filteredReports,
   selectedReport,
   setSelectedReport,
+  userSession,
+  onOpenAuthModal,
   newTitle,
   setNewTitle,
   newDesc,
@@ -92,6 +99,17 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
   handleComment,
   triggerNotification,
 }) => {
+
+  const onFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userSession) {
+      triggerNotification("Registered profile required to file complaints. Please sign in.", "info");
+      onOpenAuthModal();
+      return;
+    }
+    handleSubmitReport(e);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex lg:hidden bg-slate-950 border border-slate-850 p-1 rounded-xl w-full">
@@ -131,7 +149,36 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
               </span>
             </div>
 
-            <form onSubmit={handleSubmitReport} className="space-y-3.5">
+            {/* Auth Gate Notification Bar */}
+            {!userSession ? (
+              <div className="p-4 bg-indigo-955/60 border border-indigo-900/60 rounded-2xl space-y-2 text-left">
+                <div className="flex items-center space-x-2 text-indigo-300 font-bold text-xs">
+                  <Lock className="w-4 h-4 text-indigo-400" />
+                  <span>Registered Account Required to File Complaints</span>
+                </div>
+                <p className="text-[11px] text-slate-350 leading-relaxed">
+                  Only registered Citizen Scouts and Municipal Officials can log new complaints and upload visual evidence.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenAuthModal}
+                  className="w-full mt-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs flex items-center justify-center space-x-1.5 shadow-lg shadow-indigo-500/20 transition cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Sign In / Create Account to File Report</span>
+                </button>
+              </div>
+            ) : (
+              <div className="p-2.5 bg-emerald-955/40 border border-emerald-900/40 rounded-xl text-[11px] text-emerald-300 flex items-center justify-between">
+                <div className="flex items-center space-x-1.5">
+                  <User className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Reporting as <strong>{userSession.name}</strong> ({userSession.badge})</span>
+                </div>
+                <span className="font-mono text-[10px] bg-emerald-900/50 text-emerald-300 px-1.5 py-0.5 rounded font-bold">VERIFIED</span>
+              </div>
+            )}
+
+            <form onSubmit={onFormSubmit} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
                   Issue Title <span className="text-red-500">*</span>
@@ -143,6 +190,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                   onChange={(e) => setNewTitle(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm bg-slate-950/60 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-500 transition"
                   required
+                  disabled={!userSession}
                 />
               </div>
 
@@ -157,6 +205,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                   onChange={(e) => setNewDesc(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm bg-slate-950/60 border border-slate-800 rounded-xl focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-500 transition"
                   required
+                  disabled={!userSession}
                 ></textarea>
               </div>
 
@@ -167,6 +216,7 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className="w-full px-3.5 py-2 text-sm bg-slate-950/60 border border-slate-800 rounded-xl focus:outline-none text-slate-200 transition"
+                    disabled={!userSession}
                   >
                     <option value="Roads & Sidewalks">Roads & Sidewalks</option>
                     <option value="Water & Sanitation">Water & Sanitation</option>
@@ -184,13 +234,21 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        if (!userSession) {
+                          triggerNotification("Please sign in to drop map coordinate pins.", "info");
+                          onOpenAuthModal();
+                          return;
+                        }
                         setIsPinningOnMap(true);
                         triggerNotification("Click anywhere on the map to set coordinates!", "info");
                       }}
+                      disabled={!userSession}
                       className={`flex-1 flex items-center justify-center space-x-1 px-3 py-2 text-xs font-bold border rounded-xl transition ${
-                        isPinningOnMap 
-                          ? "bg-amber-955/40 border-amber-800 text-amber-450 animate-pulse" 
-                          : "bg-slate-950/40 hover:bg-slate-900/40 border-slate-800 text-slate-300"
+                        !userSession
+                          ? "bg-slate-950/20 border-slate-850 text-slate-600 cursor-not-allowed"
+                          : isPinningOnMap 
+                            ? "bg-amber-955/40 border-amber-800 text-amber-450 animate-pulse" 
+                            : "bg-slate-950/40 hover:bg-slate-900/40 border-slate-800 text-slate-300"
                       }`}
                     >
                       <MapPin className="w-3.5 h-3.5 text-indigo-400" />
@@ -212,8 +270,20 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                 <div className="flex items-center space-x-3">
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center space-x-1.5 px-3 py-2 border border-dashed border-slate-800 hover:border-slate-700 bg-slate-950/40 hover:bg-slate-900/40 rounded-xl text-xs font-bold text-slate-300 transition"
+                    onClick={() => {
+                      if (!userSession) {
+                        triggerNotification("Please sign in to upload photo evidence.", "info");
+                        onOpenAuthModal();
+                        return;
+                      }
+                      fileInputRef.current?.click();
+                    }}
+                    disabled={!userSession}
+                    className={`flex items-center space-x-1.5 px-3 py-2 border border-dashed text-xs font-bold rounded-xl transition ${
+                      !userSession
+                        ? "border-slate-850 text-slate-600 cursor-not-allowed bg-slate-950/20"
+                        : "border-slate-800 hover:border-slate-700 bg-slate-950/40 hover:bg-slate-900/40 text-slate-300"
+                    }`}
                   >
                     <Camera className="w-4 h-4 text-slate-450" />
                     <span>Upload Photo</span>
@@ -244,10 +314,23 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
 
               <button
                 type="submit"
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center space-x-2 shadow-lg shadow-indigo-500/20 transition"
+                className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 transition shadow-lg ${
+                  !userSession
+                    ? "bg-slate-800 text-slate-400 cursor-pointer"
+                    : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/20"
+                }`}
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Run CivicPulse Router Pipeline</span>
+                {!userSession ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Sign In to Run CivicPulse Router</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Run CivicPulse Router Pipeline</span>
+                  </>
+                )}
               </button>
             </form>
           </div>
@@ -449,14 +532,28 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                   <div className="flex items-center space-x-1.5 self-end sm:self-auto">
                     <span className="text-[10px] font-mono text-slate-500 mr-1.5">Validate:</span>
                     <button
-                      onClick={() => handleVote(selectedReport.id, "up")}
+                      onClick={() => {
+                        if (!userSession) {
+                          triggerNotification("Sign in required to validate civic reports.", "info");
+                          onOpenAuthModal();
+                          return;
+                        }
+                        handleVote(selectedReport.id, "up");
+                      }}
                       className="flex items-center space-x-1 px-3 py-1 bg-slate-900 border border-slate-800 hover:bg-emerald-950/40 hover:border-emerald-750/50 hover:text-emerald-400 rounded-lg text-[10px] font-semibold transition"
                     >
                       <ThumbsUp className="w-3 h-3 text-emerald-400" />
                       <span>Verify ({selectedReport.upvotes})</span>
                     </button>
                     <button
-                      onClick={() => handleVote(selectedReport.id, "down")}
+                      onClick={() => {
+                        if (!userSession) {
+                          triggerNotification("Sign in required to flag civic reports.", "info");
+                          onOpenAuthModal();
+                          return;
+                        }
+                        handleVote(selectedReport.id, "down");
+                      }}
                       className="flex items-center space-x-1 px-3 py-1 bg-slate-900 border border-slate-800 hover:bg-red-955/40 hover:border-red-750/50 hover:text-red-400 rounded-lg text-[10px] font-semibold transition"
                     >
                       <ThumbsDown className="w-3 h-3 text-red-400" />
@@ -534,17 +631,27 @@ export const CitizenPortal: React.FC<CitizenPortalProps> = ({
                     )}
                   </div>
 
-                  <form onSubmit={(e) => handleComment(e, selectedReport.id, "You (Anonymous Citizen)", "citizen")} className="flex space-x-2">
+                  <form onSubmit={(e) => {
+                    if (!userSession) {
+                      e.preventDefault();
+                      triggerNotification("Sign in required to post comments.", "info");
+                      onOpenAuthModal();
+                      return;
+                    }
+                    handleComment(e, selectedReport.id, userSession.name, userSession.role);
+                  }} className="flex space-x-2">
                     <input
                       type="text"
-                      placeholder="Post update, coordination alert, or verification detail..."
+                      placeholder={userSession ? "Post update, coordination alert, or verification detail..." : "Sign in to post comments..."}
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
-                      className="flex-1 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-lg focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-550"
+                      disabled={!userSession}
+                      className="flex-1 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-lg focus:outline-none focus:border-indigo-500 text-slate-200 placeholder-slate-550 disabled:opacity-50"
                     />
                     <button
                       type="submit"
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition"
+                      disabled={!userSession}
+                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition disabled:opacity-50"
                     >
                       Send
                     </button>

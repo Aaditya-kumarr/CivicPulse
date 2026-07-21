@@ -367,6 +367,8 @@ export default function App() {
             filteredReports={filteredReports}
             selectedReport={selectedReport}
             setSelectedReport={setSelectedReport}
+            userSession={userSession}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
             newTitle={newTitle}
             setNewTitle={setNewTitle}
             newDesc={newDesc}
