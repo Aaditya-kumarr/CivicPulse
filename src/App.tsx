@@ -33,8 +33,8 @@ export default function App() {
   const [newDesc, setNewDesc] = useState("");
   const [newCategory, setNewCategory] = useState("Other");
   const [newAddress, setNewAddress] = useState("");
-  const [newLat, setNewLat] = useState(37.7749);
-  const [newLng, setNewLng] = useState(-122.4194);
+  const [newLat, setNewLat] = useState(20.5937);
+  const [newLng, setNewLng] = useState(78.9629);
   const [imageFile, setImageFile] = useState<string | null>(null);
   const [isPinningOnMap, setIsPinningOnMap] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -73,6 +73,24 @@ export default function App() {
     } catch (err) {
       console.error("Error loading saved user session:", err);
       setIsAuthModalOpen(true);
+    }
+  }, []);
+
+  // Auto-detect user's GPS area on mount
+  useEffect(() => {
+    if (typeof window !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const userLat = parseFloat(pos.coords.latitude.toFixed(6));
+          const userLng = parseFloat(pos.coords.longitude.toFixed(6));
+          setNewLat(userLat);
+          setNewLng(userLng);
+        },
+        (err) => {
+          console.log("Using default location coords:", err);
+        },
+        { timeout: 8000 }
+      );
     }
   }, []);
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Compass, Target, CheckCircle2, Navigation, ShieldAlert } from "lucide-react";
+import { Compass, Target, CheckCircle2, ShieldAlert, Navigation } from "lucide-react";
 import L from "leaflet";
 import { Report } from "../types";
 
@@ -27,9 +27,11 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersGroupRef = useRef<L.LayerGroup | null>(null);
   const targetMarkerRef = useRef<L.Marker | null>(null);
+  const userLocationMarkerRef = useRef<L.Marker | null>(null);
 
   const [mapLayer, setMapLayer] = useState<"all" | "critical" | "in_progress" | "resolved">("all");
   const [mapStyle, setMapStyle] = useState<"dark" | "streets">("dark");
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
 
   const criticalCount = filteredReports.filter(r => r.severity >= 7).length;
   const inProgressCount = filteredReports.filter(r => r.status === "In_Progress" || r.status === "Verified").length;
@@ -42,14 +44,60 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return true;
   });
 
+  // Auto-detect user's GPS area and center map
+  const centerMapOnUserArea = () => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = parseFloat(pos.coords.latitude.toFixed(6));
+          const lng = parseFloat(pos.coords.longitude.toFixed(6));
+          setUserLocation({ lat, lng });
+
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.setView([lat, lng], 14, { animate: true, duration: 1 });
+          }
+
+          // Add user location marker
+          if (mapInstanceRef.current) {
+            if (userLocationMarkerRef.current) {
+              mapInstanceRef.current.removeLayer(userLocationMarkerRef.current);
+            }
+            userLocationMarkerRef.current = L.marker([lat, lng], {
+              icon: L.divIcon({
+                className: "custom-user-location-marker",
+                html: `<div style="background-color: #3b82f6; width: 18px; height: 18px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 14px #3b82f6; animation: pulse 2s infinite;"></div>`,
+                iconSize: [18, 18],
+                iconAnchor: [9, 9],
+              })
+            }).addTo(mapInstanceRef.current);
+
+            userLocationMarkerRef.current.bindPopup(`<div style="font-family: sans-serif; font-size: 11px; font-weight: bold; color: #1e293b;">📍 Your Current Area</div>`).openPopup();
+          }
+        },
+        (err) => {
+          console.log("GPS locate error:", err);
+          // Default center: India region
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.setView([20.5937, 78.9629], 5);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+  };
+
   // Initialize Leaflet Real Map Instance
   useEffect(() => {
     if (!mapContainerRef.current) return;
     if (mapInstanceRef.current) return;
 
+    // Initial center: India (20.5937, 78.9629) or user newLat/newLng
+    const initialLat = newLat || 20.5937;
+    const initialLng = newLng || 78.9629;
+
     const map = L.map(mapContainerRef.current, {
-      center: [37.7749, -122.4194],
-      zoom: 13,
+      center: [initialLat, initialLng],
+      zoom: newLat && newLat !== 37.7749 ? 13 : 5,
       zoomControl: false,
     });
 
@@ -67,6 +115,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
     markersGroupRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
+
+    // Auto-locate user on mount
+    centerMapOnUserArea();
 
     return () => {
       map.remove();
@@ -171,9 +222,9 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       targetMarkerRef.current = L.marker([newLat, newLng], {
         icon: L.divIcon({
           className: "custom-target-pin",
-          html: `<div style="background-color: #f59e0b; width: 14px; height: 14px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 10px #f59e0b;"></div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7],
+          html: `<div style="background-color: #f59e0b; width: 16px; height: 16px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 12px #f59e0b;"></div>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8],
         })
       }).addTo(mapInstanceRef.current);
     }
@@ -210,12 +261,23 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 <span>OPENSTREETMAP GPS</span>
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">CLICK MAP TO PIN EXACT ISSUE COORDINATES</p>
+            <p className="text-[10px] text-slate-400 font-mono">AUTOMATED USER AREA DISCOVERY</p>
           </div>
         </div>
 
         {/* Map View & Layer Selectors */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+          {/* Center My Area Button */}
+          <button
+            type="button"
+            onClick={centerMapOnUserArea}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-500/20 transition cursor-pointer"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            <span>Center My Area</span>
+          </button>
+
+          {/* Tile Theme Switcher */}
           <div className="flex bg-slate-955 border border-slate-800 p-1 rounded-xl text-[11px]">
             <button
               type="button"
@@ -237,6 +299,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             </button>
           </div>
 
+          {/* Layer Pill Filters */}
           <div className="flex items-center space-x-1 bg-slate-955 border border-slate-800 p-1 rounded-xl text-[11px]">
             <button
               type="button"
