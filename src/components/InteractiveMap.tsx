@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { Map, Layers, Target, Eye, Navigation, CheckCircle2, AlertTriangle, ShieldAlert } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Map, Layers, Target, CheckCircle2, Navigation, ShieldAlert, Compass } from "lucide-react";
+import L from "leaflet";
 import { Report } from "../types";
 
 interface InteractiveMapProps {
@@ -18,13 +19,20 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   selectedReport,
   setSelectedReport,
   isPinningOnMap,
-  handleMapClick,
-  getMapCoordinates,
   newLat,
   newLng,
 }) => {
-  const [hoveredReport, setHoveredReport] = useState<Report | null>(null);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const markersGroupRef = useRef<L.LayerGroup | null>(null);
+  const pinMarkerRef = useRef<L.Marker | null>(null);
+
   const [mapLayer, setMapLayer] = useState<"all" | "critical" | "in_progress" | "resolved">("all");
+  const [mapStyle, setMapStyle] = useState<"dark" | "streets">("dark");
+
+  const criticalCount = filteredReports.filter(r => r.severity >= 7).length;
+  const inProgressCount = filteredReports.filter(r => r.status === "In_Progress" || r.status === "Verified").length;
+  const resolvedCount = filteredReports.filter(r => r.status === "Resolved").length;
 
   const displayedReports = filteredReports.filter(r => {
     if (mapLayer === "critical") return r.severity >= 7;
@@ -33,80 +41,204 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     return true;
   });
 
-  const criticalCount = filteredReports.filter(r => r.severity >= 7).length;
-  const inProgressCount = filteredReports.filter(r => r.status === "In_Progress" || r.status === "Verified").length;
-  const resolvedCount = filteredReports.filter(r => r.status === "Resolved").length;
+  // Initialize Leaflet Real Map Instance
+  useEffect(() => {
+    if (!mapContainerRef.current) return;
+    if (mapInstanceRef.current) return; // Initialize once
+
+    // Default center: San Francisco / District Sector (37.7749, -122.4194)
+    const map = L.map(mapContainerRef.current, {
+      center: [37.7749, -122.4194],
+      zoom: 13,
+      zoomControl: false,
+    });
+
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
+    // CartoDB Dark Matter / OpenStreetMap tiles
+    const tileUrl = mapStyle === "dark"
+      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+    const tileLayer = L.tileLayer(tileUrl, {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
+      subdomains: "abcd",
+      maxZoom: 19,
+    }).addTo(map);
+
+    markersGroupRef.current = L.layerGroup().addTo(map);
+    mapInstanceRef.current = map;
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+    };
+  }, []);
+
+  // Update Tile Layer when mapStyle changes
+  useEffect(() => {
+    if (!mapInstanceRef.current) return;
+    const map = mapInstanceRef.current;
+
+    map.eachLayer((layer) => {
+      if (layer instanceof L.TileLayer) {
+        map.removeLayer(layer);
+      }
+    });
+
+    const tileUrl = mapStyle === "dark"
+      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+    L.tileLayer(tileUrl, {
+      attribution: '&copy; OpenStreetMap',
+      subdomains: "abcd",
+      maxZoom: 19,
+    }).addTo(map);
+  }, [mapStyle]);
+
+  // Update Report Markers on Real Map
+  useEffect(() => {
+    if (!mapInstanceRef.current || !markersGroupRef.current) return;
+    const group = markersGroupRef.current;
+    group.clearLayers();
+
+    displayedReports.forEach((report) => {
+      const isSelected = selectedReport?.id === report.id;
+
+      const statusColors: Record<string, string> = {
+        Reported: "#f59e0b",
+        Verified: "#3b82f6",
+        In_Progress: "#a855f7",
+        Resolved: "#10b981",
+      };
+
+      const color = statusColors[report.status] || "#6366f1";
+      const radius = isSelected ? 10 : 7;
+
+      const circleMarker = L.circleMarker([report.latitude, report.longitude], {
+        radius: radius,
+        fillColor: color,
+        color: isSelected ? "#ffffff" : "#0f172a",
+        weight: isSelected ? 3 : 1.5,
+        opacity: 1,
+        fillOpacity: 0.85,
+      });
+
+      // Bind friendly popup
+      circleMarker.bindPopup(`
+        <div style="font-family: sans-serif; padding: 4px;">
+          <strong style="font-size: 12px; color: #0f172a;">${report.title}</strong><br/>
+          <span style="font-size: 10px; color: #64748b;">${report.category} • ${report.status.replace("_", " ")}</span><br/>
+          <span style="font-size: 10px; font-weight: bold; color: ${report.severity >= 8 ? '#ef4444' : '#f59e0b'};">
+            Severity: ${report.severity}/10
+          </span>
+        </div>
+      `);
+
+      circleMarker.on("click", () => {
+        setSelectedReport(report);
+      });
+
+      group.addLayer(circleMarker);
+    });
+  }, [displayedReports, selectedReport]);
+
+  // Pan map when selectedReport changes
+  useEffect(() => {
+    if (selectedReport && mapInstanceRef.current) {
+      mapInstanceRef.current.panTo([selectedReport.latitude, selectedReport.longitude], {
+        animate: true,
+        duration: 0.8,
+      });
+    }
+  }, [selectedReport]);
 
   return (
     <div className="bg-slate-900/60 rounded-3xl border border-slate-800 shadow-xl p-4 md:p-5 space-y-4 text-left">
-      {/* Header Bar */}
+      {/* Header & Map Mode Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center space-x-2.5">
           <div className="p-2 bg-indigo-950/80 border border-indigo-800/50 rounded-xl text-indigo-400">
-            <Map className="w-4 h-4 animate-pulse" />
+            <Compass className="w-4 h-4 animate-spin" />
           </div>
           <div>
             <div className="flex items-center space-x-2">
-              <h3 className="text-xs font-bold text-slate-300 uppercase tracking-widest">Live Grid Node Overlay</h3>
+              <h3 className="text-xs font-bold text-slate-200 uppercase tracking-widest">Real Street Map Engine</h3>
               <span className="px-2 py-0.5 bg-emerald-955/80 text-emerald-400 border border-emerald-900/50 font-mono text-[9px] rounded-full flex items-center space-x-1 font-bold">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                <span>SYNC LIVE</span>
+                <span>OPENSTREETMAP REAL-TIME</span>
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 font-mono">DISTRICT SECTOR SF-01 GRID ENGINE</p>
+            <p className="text-[10px] text-slate-400 font-mono">SAN FRANCISCO METRO GEOSPATIAL NODE</p>
           </div>
         </div>
 
-        {/* Map Layer Controls */}
-        <div className="flex items-center space-x-1 bg-slate-950 border border-slate-800 p-1 rounded-xl text-[11px]">
-          <button
-            type="button"
-            onClick={() => setMapLayer("all")}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${
-              mapLayer === "all" ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            All ({filteredReports.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapLayer("critical")}
-            className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center space-x-1 ${
-              mapLayer === "critical" ? "bg-red-600 text-white shadow" : "text-slate-400 hover:text-red-400"
-            }`}
-          >
-            <ShieldAlert className="w-3 h-3" />
-            <span>Critical ({criticalCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapLayer("in_progress")}
-            className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center space-x-1 ${
-              mapLayer === "in_progress" ? "bg-purple-600 text-white shadow" : "text-slate-400 hover:text-purple-400"
-            }`}
-          >
-            <Navigation className="w-3 h-3" />
-            <span>Active ({inProgressCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapLayer("resolved")}
-            className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center space-x-1 ${
-              mapLayer === "resolved" ? "bg-emerald-600 text-white shadow" : "text-slate-400 hover:text-emerald-400"
-            }`}
-          >
-            <CheckCircle2 className="w-3 h-3" />
-            <span>Done ({resolvedCount})</span>
-          </button>
+        {/* Map View & Layer Selectors */}
+        <div className="flex items-center space-x-2">
+          {/* Tile Theme Switcher */}
+          <div className="flex bg-slate-955 border border-slate-800 p-1 rounded-xl text-[11px]">
+            <button
+              type="button"
+              onClick={() => setMapStyle("dark")}
+              className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                mapStyle === "dark" ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Dark Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapStyle("streets")}
+              className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                mapStyle === "streets" ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Streets
+            </button>
+          </div>
+
+          {/* Layer Pill Filters */}
+          <div className="flex items-center space-x-1 bg-slate-955 border border-slate-800 p-1 rounded-xl text-[11px]">
+            <button
+              type="button"
+              onClick={() => setMapLayer("all")}
+              className={`px-2 py-1 rounded-lg font-bold transition ${
+                mapLayer === "all" ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              All ({filteredReports.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapLayer("critical")}
+              className={`px-2 py-1 rounded-lg font-bold transition flex items-center space-x-1 ${
+                mapLayer === "critical" ? "bg-red-600 text-white shadow" : "text-slate-400 hover:text-red-400"
+              }`}
+            >
+              <ShieldAlert className="w-3 h-3" />
+              <span>Critical ({criticalCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapLayer("resolved")}
+              className={`px-2 py-1 rounded-lg font-bold transition flex items-center space-x-1 ${
+                mapLayer === "resolved" ? "bg-emerald-600 text-white shadow" : "text-slate-400 hover:text-emerald-400"
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              <span>Resolved ({resolvedCount})</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Pinning Target Banner */}
+      {/* Target Mode HUD */}
       {isPinningOnMap && (
-        <div className="px-4 py-2 bg-amber-955/60 border border-amber-800/60 rounded-xl text-amber-300 text-xs font-mono flex items-center justify-between animate-pulse">
+        <div className="px-4 py-2 bg-amber-955/70 border border-amber-800/60 rounded-xl text-amber-300 text-xs font-mono flex items-center justify-between animate-pulse">
           <div className="flex items-center space-x-2">
             <Target className="w-4 h-4 text-amber-400" />
-            <span><strong>Target Mode Active:</strong> Click on grid location to drop pinpoint.</span>
+            <span><strong>Location Pin Active:</strong> Real-time coordinates selected below.</span>
           </div>
           <span className="text-[10px] bg-amber-900/60 px-2 py-0.5 rounded border border-amber-700/50">
             LAT: {newLat} | LNG: {newLng}
@@ -114,159 +246,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         </div>
       )}
 
-      {/* Grid Canvas Container */}
-      <div className="relative bg-slate-955 border border-slate-800 rounded-3xl overflow-hidden aspect-[16/9] md:aspect-[4/3] max-h-[400px] select-none shadow-2xl group">
-        {/* Futuristic Grid Glow Effects */}
-        <div className="absolute inset-0 opacity-25 bg-[radial-gradient(circle_at_center,#6366f1_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
-        <div className="absolute top-1/4 left-1/4 w-72 h-72 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-
-        {/* HUD Top-Right Counter Widget */}
-        <div className="absolute top-3 right-3 z-10 bg-slate-900/80 backdrop-blur border border-slate-800 px-3 py-1.5 rounded-xl text-[10px] font-mono text-slate-300 flex items-center space-x-3 pointer-events-none shadow-md">
-          <div className="flex items-center space-x-1">
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-            <span>CRITICAL: <strong>{criticalCount}</strong></span>
-          </div>
-          <div className="flex items-center space-x-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>RESOLVED: <strong>{resolvedCount}</strong></span>
-          </div>
-        </div>
-
-        {/* Floating Tooltip Card */}
-        {hoveredReport && (
-          <div className="absolute bottom-4 left-4 z-20 bg-slate-900/95 backdrop-blur border border-slate-700 p-3 rounded-2xl shadow-2xl max-w-xs text-left text-xs text-slate-200 animate-fade-in-up">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="px-2 py-0.5 bg-indigo-955 text-indigo-300 font-mono text-[9px] border border-indigo-800/50 rounded-full font-bold">
-                {hoveredReport.category}
-              </span>
-              <span className="text-[10px] font-mono text-slate-400">
-                Severity: <strong className={hoveredReport.severity >= 8 ? "text-red-400" : "text-amber-400"}>{hoveredReport.severity}/10</strong>
-              </span>
-            </div>
-            <h4 className="font-bold text-white truncate">{hoveredReport.title}</h4>
-            <p className="text-[10px] text-slate-400 truncate mt-0.5">{hoveredReport.address.split(",")[0]}</p>
-          </div>
-        )}
-
-        <svg
-          viewBox="0 0 100 100"
-          className="w-full h-full cursor-crosshair"
-          onClick={(e) => {
-            if (isPinningOnMap) handleMapClick(e);
-          }}
-        >
-          <defs>
-            <pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse">
-              <path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(148, 163, 184, 0.12)" strokeWidth="0.5" />
-            </pattern>
-
-            <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* Grid Background */}
-          <rect width="100%" height="100%" fill="url(#grid)" />
-
-          {/* Sector Outlines */}
-          <path d="M5,15 C20,10 40,25 50,20 C60,15 80,10 95,15 L95,85 C80,90 60,75 50,80 C40,85 20,90 5,85 Z" fill="rgba(99, 102, 241, 0.03)" stroke="rgba(148, 163, 184, 0.18)" strokeWidth="0.5" />
-          <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(148, 163, 184, 0.15)" strokeWidth="0.4" strokeDasharray="2,2" />
-          <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(148, 163, 184, 0.15)" strokeWidth="0.4" strokeDasharray="2,2" />
-
-          {/* Arterial Roads */}
-          <path d="M10,20 L90,20 M15,45 L85,45 M10,80 L90,80" stroke="rgba(148, 163, 184, 0.28)" strokeWidth="0.7" strokeLinecap="round" />
-          <path d="M30,10 L30,90 M70,10 L70,90" stroke="rgba(148, 163, 184, 0.28)" strokeWidth="0.7" strokeLinecap="round" />
-
-          {/* Water / River Flow */}
-          <path d="M0,0 C20,0 25,5 30,15 C35,25 30,35 45,40 C60,45 80,30 90,40 C100,50 100,100 100,100 L0,100 Z" fill="rgba(59, 130, 246, 0.05)" />
-
-          {/* Report Nodes */}
-          {displayedReports.map((r) => {
-            const { x, y } = getMapCoordinates(r.latitude, r.longitude);
-            const isSelected = selectedReport?.id === r.id;
-
-            const statusColors: Record<string, string> = {
-              Reported: "#f59e0b",
-              Verified: "#3b82f6",
-              In_Progress: "#a855f7",
-              Resolved: "#10b981"
-            };
-
-            const nodeColor = statusColors[r.status] || "#6366f1";
-
-            return (
-              <g
-                key={r.id}
-                className="cursor-pointer transition-transform duration-200 hover:scale-150"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedReport(r);
-                }}
-                onMouseEnter={() => setHoveredReport(r)}
-                onMouseLeave={() => setHoveredReport(null)}
-              >
-                {/* Ping animation for high severity or selected */}
-                {(r.severity >= 8 || isSelected) && (
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={isSelected ? "7" : "4.5"}
-                    fill="none"
-                    stroke={nodeColor}
-                    strokeWidth="0.8"
-                    className="animate-ping opacity-75"
-                  />
-                )}
-
-                {/* Node Core */}
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={isSelected ? "4" : "2.5"}
-                  fill={nodeColor}
-                  stroke="#0f172a"
-                  strokeWidth="0.8"
-                  className="filter drop-shadow"
-                />
-
-                {/* Active Selection Ring */}
-                {isSelected && (
-                  <g>
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r="6"
-                      fill="none"
-                      stroke="#ffffff"
-                      strokeWidth="0.6"
-                      strokeDasharray="1.5,1.5"
-                      className="animate-spin"
-                    />
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r="9"
-                      fill="none"
-                      stroke={nodeColor}
-                      strokeWidth="0.4"
-                      opacity="0.6"
-                    />
-                  </g>
-                )}
-              </g>
-            );
-          })}
-
-          {/* Pinning Target Reticle Overlay */}
-          {isPinningOnMap && (
-            <g className="animate-bounce">
-              <circle cx={getMapCoordinates(newLat, newLng).x} cy={getMapCoordinates(newLat, newLng).y} r="3" fill="#f59e0b" />
-              <circle cx={getMapCoordinates(newLat, newLng).x} cy={getMapCoordinates(newLat, newLng).y} r="7" fill="none" stroke="#f59e0b" strokeWidth="0.8" strokeDasharray="2,2" />
-            </g>
-          )}
-        </svg>
+      {/* Real Map Container */}
+      <div className="relative rounded-3xl border border-slate-800 overflow-hidden shadow-2xl">
+        <div
+          ref={mapContainerRef}
+          className="w-full aspect-[16/9] md:aspect-[4/3] max-h-[420px] bg-slate-950 z-0"
+        />
       </div>
     </div>
   );
