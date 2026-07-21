@@ -5,6 +5,29 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+
+  --color-slate-850: #1e293b;
+  --color-slate-855: #182235;
+  --color-slate-955: #090d16;
+  --color-slate-350: #cbd5e1;
+  --color-slate-450: #94a3b8;
+  --color-slate-550: #64748b;
+  --color-indigo-955: #0f1429;
+  --color-red-955: #1c0b0e;
+  --color-red-405: #f87171;
+  --color-red-550: #ef4444;
+  --color-red-650: #dc2626;
+  --color-red-750: #b91c1c;
+  --color-emerald-450: #34d399;
+  --color-emerald-455: #10b981;
+  --color-emerald-550: #10b981;
+  --color-emerald-750: #047857;
+  --color-emerald-955: #022c22;
+  --color-amber-450: #fbbf24;
+  --color-amber-955: #1f1406;
+  --color-yellow-955: #1f1704;
+  --color-blue-955: #0c1829;
+  --color-purple-955: #190c29;
 }
 
 /* Custom fade-in and slide-in animations */
