@@ -1,12 +1,22 @@
 import React from "react";
-import { Shield, Compass, Building, TrendingUp, Award, FileText } from "lucide-react";
+import { Shield, Compass, Building, TrendingUp, Award, FileText, User, LogOut, LogIn } from "lucide-react";
+import { UserSession } from "../types";
 
 interface HeaderProps {
   activeTab: "citizen" | "official" | "predictive" | "gamification" | "pitch";
   setActiveTab: (tab: "citizen" | "official" | "predictive" | "gamification" | "pitch") => void;
+  userSession: UserSession | null;
+  onOpenAuthModal: () => void;
+  onSignOut: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
+export const Header: React.FC<HeaderProps> = ({
+  activeTab,
+  setActiveTab,
+  userSession,
+  onOpenAuthModal,
+  onSignOut,
+}) => {
   return (
     <header className="sticky top-4 z-40 bg-slate-900/60 backdrop-blur-md border border-slate-850 rounded-2xl p-4 mt-4 mx-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
       <div className="flex items-center space-x-3">
@@ -30,18 +40,39 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
         </div>
       </div>
 
-      <div className="flex flex-col md:flex-row items-center gap-6">
-        <div className="hidden lg:flex gap-6 items-center">
-          <div className="text-right">
-            <p className="text-[10px] text-slate-500 uppercase font-semibold tracking-wider">City Health Index</p>
-            <p className="text-sm font-mono text-emerald-400 font-bold">94.2 <span className="text-[10px] opacity-60 italic font-normal">+1.2%</span></p>
+      <div className="flex flex-col md:flex-row items-center gap-4">
+        {/* User Profile / Auth Pill */}
+        {userSession ? (
+          <div className="flex items-center space-x-3 bg-slate-950/80 border border-slate-800 p-1.5 pl-3 rounded-xl">
+            <div className="text-right text-xs">
+              <div className="flex items-center space-x-1.5 justify-end">
+                <span className="font-bold text-white font-display truncate max-w-[110px]">{userSession.name}</span>
+                <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 rounded ${
+                  userSession.role === "official" ? "bg-blue-955 text-blue-400 border border-blue-900/50" : "bg-yellow-955 text-yellow-400 border border-yellow-900/50"
+                }`}>
+                  {userSession.role === "official" ? "Official" : `${userSession.xp} XP`}
+                </span>
+              </div>
+              <p className="text-[9.5px] text-slate-400 font-mono truncate max-w-[140px]">{userSession.badge}</p>
+            </div>
+
+            <button
+              onClick={onSignOut}
+              title="Sign Out / Switch Account"
+              className="p-2 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-red-400 rounded-lg border border-slate-800 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <div className="h-8 w-[1px] bg-slate-800"></div>
-          <div className="text-right">
-            <p className="text-[10px] text-slate-500 uppercase font-semibold tracking-wider">Active Nodes</p>
-            <p className="text-sm font-mono text-white">12,841</p>
-          </div>
-        </div>
+        ) : (
+          <button
+            onClick={onOpenAuthModal}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-500/20 transition cursor-pointer"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Sign In / Sign Up</span>
+          </button>
+        )}
         
         {/* Main Navigation tabs */}
         <nav className="flex bg-slate-950 border border-slate-850 p-1 rounded-xl w-full md:w-auto overflow-x-auto whitespace-nowrap scrollbar-none">

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Report, PredictiveInsight, LeaderboardUser, MunicipalStats } from "./types";
+import { Report, PredictiveInsight, LeaderboardUser, MunicipalStats, UserSession } from "./types";
 import { Header } from "./components/Header";
 import { NotificationToast } from "./components/NotificationToast";
 import { AiPipelineModal } from "./components/AiPipelineModal";
+import { AuthModal } from "./components/AuthModal";
 import { CitizenPortal } from "./components/CitizenPortal";
 import { OfficialPanel } from "./components/OfficialPanel";
 import { PredictiveView } from "./components/PredictiveView";
@@ -10,7 +11,11 @@ import { GamificationView } from "./components/GamificationView";
 import { PitchDeck } from "./components/PitchDeck";
 
 export default function App() {
-  // App States
+  // User Authentication & Session State
+  const [userSession, setUserSession] = useState<UserSession | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  // App Navigation & Data States
   const [activeTab, setActiveTab] = useState<"citizen" | "official" | "predictive" | "gamification" | "pitch">("citizen");
   const [reports, setReports] = useState<Report[]>([]);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
@@ -55,6 +60,50 @@ export default function App() {
     type: "success",
   });
 
+  // Check for stored user session or open AuthModal on first visit
+  useEffect(() => {
+    try {
+      const savedUser = localStorage.getItem("civicpulse_user");
+      if (savedUser) {
+        setUserSession(JSON.parse(savedUser));
+      } else {
+        // Automatically present AuthModal for first-time visitors
+        setIsAuthModalOpen(true);
+      }
+    } catch (err) {
+      console.error("Error loading saved user session:", err);
+      setIsAuthModalOpen(true);
+    }
+  }, []);
+
+  // Login Handler
+  const handleLogin = (session: UserSession) => {
+    setUserSession(session);
+    try {
+      localStorage.setItem("civicpulse_user", JSON.stringify(session));
+    } catch (err) {
+      console.error("Failed to save user session to localStorage:", err);
+    }
+    setIsAuthModalOpen(false);
+
+    // Switch active tab according to role
+    if (session.role === "official") {
+      setActiveTab("official");
+      triggerNotification(`Welcome back, Inspector ${session.name}! Official Panel unlocked.`, "success");
+    } else {
+      setActiveTab("citizen");
+      triggerNotification(`Welcome, Citizen Scout ${session.name}! +${session.xp} XP credited.`, "success");
+    }
+  };
+
+  // Sign Out Handler
+  const handleSignOut = () => {
+    setUserSession(null);
+    localStorage.removeItem("civicpulse_user");
+    setIsAuthModalOpen(true);
+    triggerNotification("Signed out successfully.", "info");
+  };
+
   // Fetch initial data
   const fetchData = async () => {
     try {
@@ -82,7 +131,6 @@ export default function App() {
     fetchData();
   }, []);
 
-  // Set selected report details when first report loads or search updates
   useEffect(() => {
     if (reports.length > 0 && !selectedReport) {
       setSelectedReport(reports[0]);
@@ -92,7 +140,6 @@ export default function App() {
     }
   }, [reports]);
 
-  // Trigger brief alert notification
   const triggerNotification = (text: string, type: "success" | "info" = "success") => {
     setShowNotification({ show: true, text, type });
     setTimeout(() => {
@@ -100,7 +147,6 @@ export default function App() {
     }, 4500);
   };
 
-  // Upvote/Downvote report
   const handleVote = async (reportId: string, direction: "up" | "down") => {
     try {
       const res = await fetch(`/api/reports/${reportId}/vote`, {
@@ -118,16 +164,18 @@ export default function App() {
     }
   };
 
-  // Post comment
   const handleComment = async (e: React.FormEvent, reportId: string, author: string, role: "citizen" | "official") => {
     e.preventDefault();
     if (!commentText.trim()) return;
+
+    const authorName = userSession ? userSession.name : author;
+    const authorRole = userSession ? userSession.role : role;
 
     try {
       const res = await fetch(`/api/reports/${reportId}/comment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: commentText, author, role })
+        body: JSON.stringify({ text: commentText, author: authorName, role: authorRole })
       });
       const data = await res.json();
       if (data.success) {
@@ -140,7 +188,6 @@ export default function App() {
     }
   };
 
-  // Admin/Official resolve action
   const handleResolve = async (e: React.FormEvent, reportId: string) => {
     e.preventDefault();
     try {
@@ -165,7 +212,6 @@ export default function App() {
     }
   };
 
-  // Admin/Official verification moderation action
   const handleVerifyQuarantine = async (reportId: string, action: "approve" | "reject") => {
     try {
       const res = await fetch(`/api/reports/${reportId}/verify`, {
@@ -192,7 +238,6 @@ export default function App() {
     }
   };
 
-  // Convert uploaded image to base64
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -205,7 +250,6 @@ export default function App() {
     }
   };
 
-  // Submit Issue (triggers multi-stage AI pipeline)
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newDesc.trim()) {
@@ -264,7 +308,6 @@ export default function App() {
     }
   };
 
-  // Quick coordinate mapper (Transforms map clicks into latitude/longitude pins)
   const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -280,14 +323,12 @@ export default function App() {
     triggerNotification("Map coordinate pin secured!", "info");
   };
 
-  // Convert report coordinates into map visual coordinates
   const getMapCoordinates = (lat: number, lng: number) => {
     const x = ((lng - (-122.5100)) / 0.1300) * 100;
     const y = ((37.8100 - lat) / 0.0800) * 100;
     return { x, y };
   };
 
-  // Filtered reports
   const filteredReports = reports.filter(r => {
     if (r.isQuarantined) return false;
     const matchesSearch = r.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -303,8 +344,21 @@ export default function App() {
       {/* Toast Notification */}
       <NotificationToast show={showNotification.show} text={showNotification.text} type={showNotification.type} />
 
-      {/* Header Bar */}
-      <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+      {/* Header Bar with User Session */}
+      <Header
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        userSession={userSession}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onSignOut={handleSignOut}
+      />
+
+      {/* Auth & Onboarding Modal */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onLogin={handleLogin}
+      />
 
       {/* Main Content View */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 gap-6">
