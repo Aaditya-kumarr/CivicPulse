@@ -1,0 +1,6 @@
+{
+  "name": "CivicPulse",
+  "description": "AI-first Hyperlocal Community Issue Resolution & Predictive Maintenance Platform.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,399 @@
+import React, { useState, useEffect, useRef } from "react";
+import { Report, PredictiveInsight, LeaderboardUser, MunicipalStats } from "./types";
+import { Header } from "./components/Header";
+import { NotificationToast } from "./components/NotificationToast";
+import { AiPipelineModal } from "./components/AiPipelineModal";
+import { CitizenPortal } from "./components/CitizenPortal";
+import { OfficialPanel } from "./components/OfficialPanel";
+import { PredictiveView } from "./components/PredictiveView";
+import { GamificationView } from "./components/GamificationView";
+import { PitchDeck } from "./components/PitchDeck";
+
+export default function App() {
+  // App States
+  const [activeTab, setActiveTab] = useState<"citizen" | "official" | "predictive" | "gamification" | "pitch">("citizen");
+  const [reports, setReports] = useState<Report[]>([]);
+  const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [predictiveInsights, setPredictiveInsights] = useState<PredictiveInsight[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardUser[]>([]);
+  const [stats, setStats] = useState<MunicipalStats | null>(null);
+  
+  // Filtering & Search
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  // Reporting Form State
+  const [newTitle, setNewTitle] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [newCategory, setNewCategory] = useState("Roads & Sidewalks");
+  const [newAddress, setNewAddress] = useState("");
+  const [newLat, setNewLat] = useState(37.7749);
+  const [newLng, setNewLng] = useState(-122.4194);
+  const [imageFile, setImageFile] = useState<string | null>(null);
+  const [isPinningOnMap, setIsPinningOnMap] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Comments & Resolution inputs
+  const [commentText, setCommentText] = useState("");
+  const [officialStatus, setOfficialStatus] = useState<"Reported" | "Verified" | "In_Progress" | "Resolved">("In_Progress");
+  const [officialNotes, setOfficialNotes] = useState("");
+  const [officialImage, setOfficialImage] = useState("");
+  const [officialQueueTab, setOfficialQueueTab] = useState<"active" | "quarantine">("active");
+
+  // Mobile Views sub-tabs
+  const [citizenMobileView, setCitizenMobileView] = useState<"feed" | "map">("feed");
+  const [officialMobileView, setOfficialMobileView] = useState<"queue" | "audit">("queue");
+
+  // UI Flow indicators
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisStep, setAnalysisStep] = useState(1);
+  const [analyzedResult, setAnalyzedResult] = useState<any>(null);
+  const [showNotification, setShowNotification] = useState<{ show: boolean; text: string; type: "success" | "info" }>({
+    show: false,
+    text: "",
+    type: "success",
+  });
+
+  // Fetch initial data
+  const fetchData = async () => {
+    try {
+      const repRes = await fetch("/api/reports?includeQuarantined=true");
+      const repData = await repRes.json();
+      setReports(repData);
+
+      const predRes = await fetch("/api/predictive-insights");
+      const predData = await predRes.json();
+      setPredictiveInsights(predData);
+
+      const gamRes = await fetch("/api/gamification");
+      const gamData = await gamRes.json();
+      setLeaderboard(gamData);
+
+      const statRes = await fetch("/api/municipal-stats");
+      const statData = await statRes.json();
+      setStats(statData);
+    } catch (err) {
+      console.error("Error loading application state:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  // Set selected report details when first report loads or search updates
+  useEffect(() => {
+    if (reports.length > 0 && !selectedReport) {
+      setSelectedReport(reports[0]);
+    } else if (selectedReport) {
+      const updated = reports.find(r => r.id === selectedReport.id);
+      if (updated) setSelectedReport(updated);
+    }
+  }, [reports]);
+
+  // Trigger brief alert notification
+  const triggerNotification = (text: string, type: "success" | "info" = "success") => {
+    setShowNotification({ show: true, text, type });
+    setTimeout(() => {
+      setShowNotification({ show: false, text: "", type: "success" });
+    }, 4500);
+  };
+
+  // Upvote/Downvote report
+  const handleVote = async (reportId: string, direction: "up" | "down") => {
+    try {
+      const res = await fetch(`/api/reports/${reportId}/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ direction })
+      });
+      const data = await res.json();
+      if (data.success) {
+        triggerNotification(direction === "up" ? "Verification recorded! +25 Civic XP awarded." : "Flag recorded.");
+        fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Post comment
+  const handleComment = async (e: React.FormEvent, reportId: string, author: string, role: "citizen" | "official") => {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+
+    try {
+      const res = await fetch(`/api/reports/${reportId}/comment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: commentText, author, role })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setCommentText("");
+        triggerNotification("Comment submitted! Civic engagement XP earned.");
+        fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Admin/Official resolve action
+  const handleResolve = async (e: React.FormEvent, reportId: string) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`/api/reports/${reportId}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: officialStatus,
+          notes: officialNotes,
+          resolutionImage: officialImage || "https://images.unsplash.com/photo-1541888946425-d81bb19240f5?auto=format&fit=crop&w=600&q=80"
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setOfficialNotes("");
+        setOfficialImage("");
+        triggerNotification(`Ticket status updated to [${officialStatus}] successfully!`);
+        fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Admin/Official verification moderation action
+  const handleVerifyQuarantine = async (reportId: string, action: "approve" | "reject") => {
+    try {
+      const res = await fetch(`/api/reports/${reportId}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (action === "approve") {
+          triggerNotification("Issue cleared & released to the public feed successfully!", "success");
+        } else {
+          triggerNotification("Report rejected & dismissed from verification pipeline.", "info");
+        }
+        
+        if (selectedReport?.id === reportId) {
+          setSelectedReport(null);
+        }
+        fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+      triggerNotification("Failed to process verification action", "info");
+    }
+  };
+
+  // Convert uploaded image to base64
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImageFile(reader.result as string);
+        triggerNotification("Visual evidence attached successfully.", "info");
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Submit Issue (triggers multi-stage AI pipeline)
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !newDesc.trim()) {
+      alert("Please provide a title and descriptions of the problem.");
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setAnalysisStep(1);
+
+    const interval = setInterval(() => {
+      setAnalysisStep(prev => {
+        if (prev >= 5) {
+          clearInterval(interval);
+          return 5;
+        }
+        return prev + 1;
+      });
+    }, 1200);
+
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newTitle,
+          description: newDesc,
+          category: newCategory,
+          latitude: newLat,
+          longitude: newLng,
+          address: newAddress || `${newLat.toFixed(4)}, ${newLng.toFixed(4)} (Custom Coordinate Pin)`,
+          imageBase64: imageFile
+        })
+      });
+      const data = await res.json();
+      
+      clearInterval(interval);
+      setAnalysisStep(5);
+      setAnalyzedResult(data.aiAnalysis);
+
+      setTimeout(() => {
+        setIsAnalyzing(false);
+        setNewTitle("");
+        setNewDesc("");
+        setNewAddress("");
+        setImageFile(null);
+        triggerNotification("Issue registered & AI analyzed! +150 Civic XP credited.", "success");
+        fetchData();
+      }, 1500);
+
+    } catch (err) {
+      clearInterval(interval);
+      setIsAnalyzing(false);
+      console.error("Failed to route issue to CivicPulse engine:", err);
+      alert("Error reporting issue. Check server status.");
+    }
+  };
+
+  // Quick coordinate mapper (Transforms map clicks into latitude/longitude pins)
+  const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    
+    const calculatedLng = -122.5100 + (x / rect.width) * 0.1300;
+    const calculatedLat = 37.8100 - (y / rect.height) * 0.0800;
+
+    setNewLat(parseFloat(calculatedLat.toFixed(6)));
+    setNewLng(parseFloat(calculatedLng.toFixed(6)));
+    setNewAddress(`District Pin Point (${calculatedLat.toFixed(4)}, ${calculatedLng.toFixed(4)})`);
+    setIsPinningOnMap(false);
+    triggerNotification("Map coordinate pin secured!", "info");
+  };
+
+  // Convert report coordinates into map visual coordinates
+  const getMapCoordinates = (lat: number, lng: number) => {
+    const x = ((lng - (-122.5100)) / 0.1300) * 100;
+    const y = ((37.8100 - lat) / 0.0800) * 100;
+    return { x, y };
+  };
+
+  // Filtered reports
+  const filteredReports = reports.filter(r => {
+    if (r.isQuarantined) return false;
+    const matchesSearch = r.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          r.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          r.address.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory = categoryFilter === "all" || r.category === categoryFilter;
+    const matchesStatus = statusFilter === "all" || r.status === statusFilter;
+    return matchesSearch && matchesCategory && matchesStatus;
+  });
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans antialiased flex flex-col gap-6">
+      {/* Toast Notification */}
+      <NotificationToast show={showNotification.show} text={showNotification.text} type={showNotification.type} />
+
+      {/* Header Bar */}
+      <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+
+      {/* Main Content View */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 gap-6">
+        {activeTab === "citizen" && (
+          <CitizenPortal
+            reports={reports}
+            filteredReports={filteredReports}
+            selectedReport={selectedReport}
+            setSelectedReport={setSelectedReport}
+            newTitle={newTitle}
+            setNewTitle={setNewTitle}
+            newDesc={newDesc}
+            setNewDesc={setNewDesc}
+            newCategory={newCategory}
+            setNewCategory={setNewCategory}
+            newAddress={newAddress}
+            newLat={newLat}
+            newLng={newLng}
+            imageFile={imageFile}
+            setImageFile={setImageFile}
+            isPinningOnMap={isPinningOnMap}
+            setIsPinningOnMap={setIsPinningOnMap}
+            fileInputRef={fileInputRef}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            categoryFilter={categoryFilter}
+            setCategoryFilter={setCategoryFilter}
+            statusFilter={statusFilter}
+            setStatusFilter={setStatusFilter}
+            citizenMobileView={citizenMobileView}
+            setCitizenMobileView={setCitizenMobileView}
+            commentText={commentText}
+            setCommentText={setCommentText}
+            handleSubmitReport={handleSubmitReport}
+            handleImageUpload={handleImageUpload}
+            handleMapClick={handleMapClick}
+            getMapCoordinates={getMapCoordinates}
+            handleVote={handleVote}
+            handleComment={handleComment}
+            triggerNotification={triggerNotification}
+          />
+        )}
+
+        {activeTab === "official" && (
+          <OfficialPanel
+            reports={reports}
+            selectedReport={selectedReport}
+            setSelectedReport={setSelectedReport}
+            stats={stats}
+            officialQueueTab={officialQueueTab}
+            setOfficialQueueTab={setOfficialQueueTab}
+            officialMobileView={officialMobileView}
+            setOfficialMobileView={setOfficialMobileView}
+            officialStatus={officialStatus}
+            setOfficialStatus={setOfficialStatus}
+            officialNotes={officialNotes}
+            setOfficialNotes={setOfficialNotes}
+            officialImage={officialImage}
+            setOfficialImage={setOfficialImage}
+            handleResolve={handleResolve}
+            handleVerifyQuarantine={handleVerifyQuarantine}
+          />
+        )}
+
+        {activeTab === "predictive" && (
+          <PredictiveView predictiveInsights={predictiveInsights} />
+        )}
+
+        {activeTab === "gamification" && (
+          <GamificationView leaderboard={leaderboard} />
+        )}
+
+        {activeTab === "pitch" && (
+          <PitchDeck />
+        )}
+      </main>
+
+      {/* AI Pipeline Loading Screen Overlay */}
+      <AiPipelineModal
+        isAnalyzing={isAnalyzing}
+        analysisStep={analysisStep}
+        analyzedResult={analyzedResult}
+      />
+
+      {/* Footer */}
+      <footer className="bg-slate-950 border-t border-slate-855 py-6 px-6 text-center text-xs text-slate-500 mt-12 font-mono">
+        <p>&copy; 2026 CivicPulse Engine Node. Built for Global Civic Tech Innovation and Municipal Scaling.</p>
+        <p className="mt-1">Node ID: AIS-SF-001 | Status: SECURE</p>
+      </footer>
+    </div>
+  );
+}
